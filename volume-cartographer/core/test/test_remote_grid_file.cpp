@@ -10,6 +10,8 @@
 #include "vc/core/util/GridStore.hpp"
 #include "vc/core/util/RemoteGridFile.hpp"
 
+#include <vc_reader/native/platform_io.hpp>
+
 #include <atomic>
 #include <cstring>
 #include <filesystem>
@@ -153,12 +155,17 @@ namespace {
 bool publishHere(const std::string& path, const std::function<bool(int)>& fill)
 {
     const std::string temporary = path + ".tmp";
-    const int fd = ::open(temporary.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+    const int fd = vcr::platform::open_file(temporary, O_WRONLY | O_CREAT | O_TRUNC);
     if (fd < 0) return false;
     const bool ok = fill(fd);
     ::close(fd);
-    if (ok && ::rename(temporary.c_str(), path.c_str()) == 0) return true;
-    ::unlink(temporary.c_str());
+    std::error_code ec;
+    if (ok) try {
+        vcr::platform::replace_file(temporary, path, false);
+        return true;
+    } catch (const fs::filesystem_error&) {
+    }
+    fs::remove(temporary, ec);
     return false;
 }
 

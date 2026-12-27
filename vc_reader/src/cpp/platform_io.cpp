@@ -145,6 +145,26 @@ int fstat(int fd, FileStat& out)
     return 0;
 }
 
+int file_id(int fd, std::uint64_t& device, std::uint64_t& id)
+{
+    BY_HANDLE_FILE_INFORMATION info{};
+    if (!::GetFileInformationByHandle(os_handle(fd), &info)) {
+        errno = errno_from(::GetLastError());
+        return -1;
+    }
+    device = info.dwVolumeSerialNumber;
+    id = (std::uint64_t(info.nFileIndexHigh) << 32) | info.nFileIndexLow;
+    return 0;
+}
+
+int truncate(int fd, std::int64_t size)
+{
+    const errno_t error = ::_chsize_s(fd, size);
+    if (error == 0) return 0;
+    errno = error;
+    return -1;
+}
+
 const std::uint8_t* map_read(int fd, std::size_t size)
 {
     const HANDLE mapping = ::CreateFileMappingW(os_handle(fd), nullptr, PAGE_READONLY, 0, 0, nullptr);

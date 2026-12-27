@@ -54,6 +54,10 @@ void sync_directory(const std::filesystem::path& directory, const std::string& w
 // MoveFileEx(MOVEFILE_REPLACE_EXISTING); `durable` also waits for the move to reach the disk.
 void replace_file(const std::filesystem::path& from, const std::filesystem::path& to, bool durable);
 int fstat(int fd, FileStat& out);
+// The volume serial number and file index of an open file: the same for two
+// descriptors of one file, as st_dev and st_ino are (_fstat64 reports none).
+int file_id(int fd, std::uint64_t& device, std::uint64_t& id);
+int truncate(int fd, std::int64_t size);
 const std::uint8_t* map_read(int fd, std::size_t size);
 void unmap(const std::uint8_t* data, std::size_t size);
 // No-op on Windows.
@@ -126,6 +130,17 @@ inline int fstat(int fd, FileStat& out)
     out.inode = static_cast<std::uint64_t>(st.st_ino);
     return 0;
 }
+
+inline int file_id(int fd, std::uint64_t& device, std::uint64_t& id)
+{
+    struct stat st{};
+    if (::fstat(fd, &st) != 0) return -1;
+    device = static_cast<std::uint64_t>(st.st_dev);
+    id = static_cast<std::uint64_t>(st.st_ino);
+    return 0;
+}
+
+inline int truncate(int fd, std::int64_t size) { return ::ftruncate(fd, static_cast<off_t>(size)); }
 
 // A read-only shared mapping of the first `size` bytes of `fd`; nullptr on failure.
 inline const std::uint8_t* map_read(int fd, std::size_t size)
