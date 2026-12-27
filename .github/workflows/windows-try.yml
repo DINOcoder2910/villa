@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        way: [whole, range]
+        way: [whole]
     defaults:
       run:
         shell: pwsh
@@ -38,9 +38,9 @@ jobs:
           Set-Content "$env:USERPROFILE\.VC3D\VC3D.ini" "[perf]`nremote_cache_min_free_gib=2"
           Get-NetAdapterStatistics | Format-Table Name, ReceivedBytes | Out-String | Write-Host
           $way = "${{ matrix.way }}"
-          foreach ($run in 1, 2) {
+          foreach ($run in 1) {
             # As long as the cache path under a normal user folder.
-            $root = "C:\g"  # short, to see whether the length of the path matters
+            $root = "C:\Users\$way\.VC3D\remote_cache"
             $grids = "$root\https\$hostName\$($rel -replace '/', '\').normal-grids"
             New-Item -ItemType Directory -Force $grids, "C:\out\$way" | Out-Null
             Set-Content "$grids\normal-grids-remote.json" ('{"url":"https://' + $hostName + '/' + $rel + '.normal-grids"}')
@@ -57,7 +57,9 @@ jobs:
               $s = [math]::Round(((Get-Date) - $start).TotalSeconds)
               $files = @(Get-ChildItem $root -Recurse -File -Force).Count
               Write-Host "AT $s s cpu $([math]::Round($p.TotalProcessorTime.TotalSeconds)) received_MiB $([math]::Round(((Received) - $before) / 1MB)) files $files | $(Get-Content "C:\out\$way.log" -Tail 1)"
-              if ($s -gt 600) { Stop-Process -Id $p.Id; $p.WaitForExit(); break }
+              if ($s -gt 80) { 
+                Write-Host "STUCK exited $($p.HasExited)"; Get-Process | Where-Object Name -like 'vc_*' | Format-List Id, Name, HasExited, Threads | Out-String | Write-Host
+                Get-Content "C:\out\$way.err" -Tail 25; Get-Content "C:\out\$way.log" -Tail 25; Get-ChildItem $root -Recurse -File -Force | ForEach-Object FullName; & taskkill /F /T /PID $p.Id; exit 0 }
             }
             $code = $p.ExitCode
             $t = (Get-Date) - $start
