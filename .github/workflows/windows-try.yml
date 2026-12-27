@@ -32,7 +32,13 @@ jobs:
           $rel = "PHerc1447/representations/predictions/surfaces/20250521151220-surface-20260413222639-surface-m7-L0-th0.2"
           $hostName = "vesuvius-challenge-open-data.s3.amazonaws.com"
           function Received { (Get-NetAdapterStatistics | Measure-Object ReceivedBytes -Sum).Sum }
-          foreach ($way in "${{ matrix.way }}") {
+          Get-PSDrive -PSProvider FileSystem | Format-Table Name, Used, Free | Out-String | Write-Host
+          # The machine has less free disk than the cache leaves alone (20 GiB).
+          New-Item -ItemType Directory -Force "$env:USERPROFILE\.VC3D" | Out-Null
+          Set-Content "$env:USERPROFILE\.VC3D\VC3D.ini" "[perf]`nremote_cache_min_free_gib=2"
+          Get-NetAdapterStatistics | Format-Table Name, ReceivedBytes | Out-String | Write-Host
+          $way = "${{ matrix.way }}"
+          foreach ($run in 1, 2) {
             # As long as the cache path under a normal user folder.
             $root = "C:\Users\$way\.VC3D\remote_cache"
             $grids = "$root\https\$hostName\$($rel -replace '/', '\').normal-grids"
@@ -51,16 +57,18 @@ jobs:
               $s = [math]::Round(((Get-Date) - $start).TotalSeconds)
               $files = @(Get-ChildItem $root -Recurse -File -Force).Count
               Write-Host "AT $s s cpu $([math]::Round($p.TotalProcessorTime.TotalSeconds)) received_MiB $([math]::Round(((Received) - $before) / 1MB)) files $files | $(Get-Content "C:\out\$way.log" -Tail 1)"
-              if ($s -gt 1500) { Stop-Process -Id $p.Id; $p.WaitForExit(); break }
+              if ($s -gt 900) { Stop-Process -Id $p.Id; $p.WaitForExit(); break }
             }
             $code = $p.ExitCode
             $t = (Get-Date) - $start
             Get-Content "C:\out\$way.err" -Tail 15
             $got = [math]::Round(((Received) - $before) / 1MB)
             $disk = [math]::Round((Get-ChildItem $root -Recurse -File -Force | Measure-Object Length -Sum).Sum / 1MB)
-            Write-Host "RESULT $way exit $code seconds $([math]::Round($t.TotalSeconds)) received_MiB $got disk_MiB $disk longest_path $((Get-ChildItem $root -Recurse -File | ForEach-Object { $_.FullName.Length } | Measure-Object -Maximum).Maximum)"
+            Write-Host "RESULT $way run $run exit $code seconds $([math]::Round($t.TotalSeconds)) received_MiB $got disk_MiB $disk longest_path $((Get-ChildItem $root -Recurse -File | ForEach-Object { $_.FullName.Length } | Measure-Object -Maximum).Maximum)"
             Get-Content "C:\out\$way.log" -Tail 6
             Get-ChildItem "C:\out\$way" -Recurse -Include x.tif, y.tif, z.tif | Get-FileHash | ForEach-Object { "HASH $way $(Split-Path $_.Path -Leaf) $($_.Hash)" }
             if ($code -ne 0) { exit 1 }
+            Get-ChildItem $root -Recurse -File -Force | Group-Object Extension | Format-Table Name, Count | Out-String | Write-Host
+            Get-NetAdapterStatistics | Format-Table Name, ReceivedBytes | Out-String | Write-Host
           }
           exit 0
