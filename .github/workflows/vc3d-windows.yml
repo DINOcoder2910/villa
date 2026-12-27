@@ -40,7 +40,7 @@ concurrency:
 jobs:
   build-windows:
     name: ${{ github.event_name == 'pull_request' && 'Compile' || 'Build + package' }} (MSYS2 UCRT64)
-    runs-on: blacksmith-4vcpu-windows-2025
+    runs-on: windows-2025
     timeout-minutes: 150
     env:
       SCCACHE_GHA_ENABLED: 'true'
@@ -98,8 +98,8 @@ jobs:
       - name: Test unified browser Windows paths and the fiber tracer
         run: |
           cmake --preset ci-windows-mingw -DVC_USE_SCCACHE=ON -DSCCACHE_PROGRAM="${SCCACHE_PATH}" -DVC_TESTING=ON
-          ninja -C build/ci-windows-mingw test_unified_browser_dialog test_fiber_trace3d
-          ctest --test-dir build/ci-windows-mingw --no-tests=error --output-on-failure -R '^(unified_browser_dialog|test_fiber_trace3d)$'
+          ninja -C build/ci-windows-mingw test_unified_browser_dialog test_fiber_trace3d test_remote_grid_file
+          ctest --test-dir build/ci-windows-mingw --no-tests=error --output-on-failure -R '^(unified_browser_dialog|test_fiber_trace3d|test_remote_grid_file)$'
 
       - uses: actions/setup-python@v5
         with:
