@@ -8,6 +8,7 @@
 #include <vc_reader/zarr.hpp>
 #include <fstream>
 #include <iostream>
+#include <thread>
 
 namespace {
 void check(bool ok, const char* message) { if (!ok) throw std::runtime_error(message); }
@@ -149,6 +150,14 @@ void atomicFiles()
         abandoned.write(first, 1);
     }
     check(!fs::exists(temporary) && fs::file_size(path) == 3, "aborted publication cleans up and preserves destination");
+    // Short enough for Windows, where a cached open-data grid slice leaves about
+    // 40 of the 259 characters a path may have, and one per writing thread.
+    const auto here = vcr::temporary_path(path.string());
+    std::string there;
+    std::thread([&] { there = vcr::temporary_path(path.string()); }).join();
+    check(here == temporary && there != here, "one temporary name per thread");
+    for (const auto& name : {here, there})
+        check(name.starts_with(path.string() + ".tmp.") && name.size() <= path.string().size() + 24, "short temporary name");
     vcr::atomic_write(path.string(), first, 1);
     check(fs::file_size(path) == 1, "atomic replacement");
     const fs::path relative = "vcr-atomic-relative-" + std::to_string(::getpid());
