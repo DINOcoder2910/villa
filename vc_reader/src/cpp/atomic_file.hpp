@@ -4,6 +4,7 @@
 #include <fcntl.h>
 #include <unistd.h>
 #include <algorithm>
+#include <atomic>
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
@@ -19,12 +20,16 @@ namespace vcr {
 // The temporary name a write of `path` is published from: <path>.tmp.<process>.<thread>, two
 // decimal numbers, so an abandoned one is recognisable by name. The process part is a random
 // tag rather than the pid: containers reuse pids while sharing a cache directory, and an
-// interrupted run must not collide with a later writer's temporary.
+// interrupted run must not collide with a later writer's temporary. Both are kept short:
+// Windows refuses paths of 260 characters or more, and a normal-grid slice of the open data
+// takes about 220 of them in a cache under the user's home.
 inline std::string temporary_path(const std::string& path)
 {
-    static const std::uint64_t process = std::random_device{}() | (std::uint64_t(std::random_device{}()) << 32);
-    return path + ".tmp." + std::to_string(process) + "." +
-           std::to_string(std::hash<std::thread::id>{}(std::this_thread::get_id()));
+    static const std::uint64_t process =
+        (std::random_device{}() | (std::uint64_t(std::random_device{}()) << 32)) % 1'000'000'000'000;
+    static std::atomic<std::uint64_t> threads{0};
+    thread_local const std::uint64_t thread = threads++;
+    return path + ".tmp." + std::to_string(process) + "." + std::to_string(thread);
 }
 
 // Writes `data` to `path` atomically (temporary file + rename), creating parent directories.
