@@ -815,3 +815,38 @@ TEST_CASE("Range reads: files that grow after they are opened stay within the me
     }
     unsetenv("VC_NORMAL_GRID_RANGE_MEMORY_BYTES");
 }
+
+TEST_CASE("Range reads: bytes neighbouring regions share are fetched once, and the pack still holds them all")
+{
+    Streamed s;
+    RangeReads on;
+    constexpr int slice = 30, width = 4000, height = 3000, step = 250;
+    // Lines as long as a papyrus sheet's trace: each crosses many regions.
+    vc::core::util::GridStore lines(cv::Rect(0, 0, width, height), 32);
+    for (int y = 5; y < height; y += 23) {
+        std::vector<cv::Point> line;
+        for (int x = 5; x < width; x += 10) line.push_back(cv::Point(x, y + (x / 10) % 7));
+        lines.add(line);
+    }
+    const auto file = s.store / "xy" / gridName(slice);
+    lines.save(file.string());
+    vc::core::util::GridStore whole(file.string());
+    using vc::core::util::RemoteGridFile;
+    const auto sweep = [&] {
+        NormalGridVolume volume(s.dir.string());
+        const auto grid = volume.get_grid(0, slice);
+        REQUIRE(grid != nullptr);
+        for (int y = 0; y < height; y += step)
+            for (int x = 0; x < width; x += step) {
+                const cv::Rect rect(x, y, step, step);
+                CHECK(points(grid->get(rect)) == points(whole.get(rect)));
+            }
+    };
+    const uint64_t before = RemoteGridFile::globalStats().bytes;
+    sweep();
+    const uint64_t first = RemoteGridFile::globalStats().bytes - before;
+    CHECK(first <= fs::file_size(file) * 11 / 10);
+    // Read back from the pack: nothing but the header is asked for again.
+    sweep();
+    CHECK(RemoteGridFile::globalStats().bytes - before - first < 4096);
+}

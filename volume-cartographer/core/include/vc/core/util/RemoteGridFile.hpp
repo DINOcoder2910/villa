@@ -152,6 +152,8 @@ private:
     void loadTiles(const std::vector<std::pair<int, int>>& tiles, Pieces& log);
     void writeAt(uint64_t offset, std::string bytes, Pieces* log);
     Fetched fetch(const std::vector<std::pair<uint64_t, uint64_t>>& ranges);
+    // Makes `ranges` readable, fetching only the bytes memory does not hold yet.
+    void fetchMissing(const std::vector<std::pair<uint64_t, uint64_t>>& ranges, Pieces& log);
     uint32_t u32(uint64_t offset) const;  // bounds-checked
     // Appends the pieces not in the pack yet and then `tail` (records) in one write.
     void commit(const Pieces& pieces, const std::string& tail);
