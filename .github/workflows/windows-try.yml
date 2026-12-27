@@ -1,0 +1,53 @@
+name: Windows try on a real scroll
+# Test only, not for the pull request: runs the packaged Windows tools on the
+# tutorial's own piece of PHerc1447, whole grid files against range reads.
+on:
+  push:
+    branches: [windows-try]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  try:
+    runs-on: windows-2025
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: VC3D-windows-installer
+          run-id: 52119517896
+          github-token: ${{ github.token }}
+          path: app
+      - name: Grow the same piece both ways
+        run: |
+          Expand-Archive (Get-Item app/VC3D-*-win64.zip) -DestinationPath C:\vc
+          $exe = (Get-ChildItem C:\vc -Recurse -Filter vc_grow_seg_from_seed.exe | Select-Object -First 1).FullName
+          $rel = "PHerc1447/representations/predictions/surfaces/20250521151220-surface-20260413222639-surface-m7-L0-th0.2"
+          $hostName = "vesuvius-challenge-open-data.s3.amazonaws.com"
+          function Received { (Get-NetAdapterStatistics | Measure-Object ReceivedBytes -Sum).Sum }
+          foreach ($way in "whole", "range") {
+            # As long as the cache path under a normal user folder.
+            $root = "C:\Users\$way\.VC3D\remote_cache"
+            $grids = "$root\https\$hostName\$($rel -replace '/', '\').normal-grids"
+            New-Item -ItemType Directory -Force $grids, "C:\out\$way" | Out-Null
+            Set-Content "$grids\normal-grids-remote.json" ('{"url":"https://' + $hostName + '/' + $rel + '.normal-grids"}')
+            Invoke-WebRequest "https://$hostName/$rel.normal-grids/metadata.json" -OutFile "$grids\metadata.json"
+            @{ mode = "seed"; step_size = 20; min_area_cm = 0.001; generations = 35; thread_limit = 1; voxelsize = 8.64
+               normal_grid_path = $grids } | ConvertTo-Json | Set-Content "C:\out\$way.json"
+            if ($way -eq "range") { $env:VC_NORMAL_GRID_RANGE_READS = "1"; $env:VC_NORMAL_GRID_RANGE_STATS = "1" }
+            $before = Received
+            $t = Measure-Command {
+              & $exe -v "https://$hostName/$rel.zarr" -t "C:\out\$way" -p "C:\out\$way.json" -s 4800 2746 12148 --rng-seed 1 *> "C:\out\$way.log"
+            }
+            $code = $LASTEXITCODE
+            $got = [math]::Round(((Received) - $before) / 1MB)
+            $disk = [math]::Round((Get-ChildItem $root -Recurse -File -Force | Measure-Object Length -Sum).Sum / 1MB)
+            Write-Host "RESULT $way exit $code seconds $([math]::Round($t.TotalSeconds)) received_MiB $got disk_MiB $disk longest_path $((Get-ChildItem $root -Recurse -File | ForEach-Object { $_.FullName.Length } | Measure-Object -Maximum).Maximum)"
+            Get-Content "C:\out\$way.log" -Tail 6
+            Get-ChildItem "C:\out\$way" -Recurse -Include x.tif, y.tif, z.tif | Get-FileHash | ForEach-Object { "HASH $way $(Split-Path $_.Path -Leaf) $($_.Hash)" }
+            if ($code -ne 0) { exit 1 }
+          }
+          exit 0
