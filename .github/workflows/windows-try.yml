@@ -40,7 +40,7 @@ jobs:
           $way = "${{ matrix.way }}"
           foreach ($run in 1, 2) {
             # As long as the cache path under a normal user folder.
-            $root = "C:\Users\$way\.VC3D\remote_cache"
+            $root = "C:\g"  # short, to see whether the length of the path matters
             $grids = "$root\https\$hostName\$($rel -replace '/', '\').normal-grids"
             New-Item -ItemType Directory -Force $grids, "C:\out\$way" | Out-Null
             Set-Content "$grids\normal-grids-remote.json" ('{"url":"https://' + $hostName + '/' + $rel + '.normal-grids"}')
@@ -57,14 +57,14 @@ jobs:
               $s = [math]::Round(((Get-Date) - $start).TotalSeconds)
               $files = @(Get-ChildItem $root -Recurse -File -Force).Count
               Write-Host "AT $s s cpu $([math]::Round($p.TotalProcessorTime.TotalSeconds)) received_MiB $([math]::Round(((Received) - $before) / 1MB)) files $files | $(Get-Content "C:\out\$way.log" -Tail 1)"
-              if ($s -gt 900) { Stop-Process -Id $p.Id; $p.WaitForExit(); break }
+              if ($s -gt 600) { Stop-Process -Id $p.Id; $p.WaitForExit(); break }
             }
             $code = $p.ExitCode
             $t = (Get-Date) - $start
             Get-Content "C:\out\$way.err" -Tail 15
             $got = [math]::Round(((Received) - $before) / 1MB)
             $disk = [math]::Round((Get-ChildItem $root -Recurse -File -Force | Measure-Object Length -Sum).Sum / 1MB)
-            Write-Host "RESULT $way run $run exit $code seconds $([math]::Round($t.TotalSeconds)) received_MiB $got disk_MiB $disk longest_path $((Get-ChildItem $root -Recurse -File | ForEach-Object { $_.FullName.Length } | Measure-Object -Maximum).Maximum)"
+            Write-Host "RESULT $way run $run exit $code seconds $([math]::Round($t.TotalSeconds)) received_MiB $got disk_MiB $disk reg $((Get-ItemProperty HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem).LongPathsEnabled) longest_path $((Get-ChildItem $root -Recurse -File | ForEach-Object { $_.FullName.Length } | Measure-Object -Maximum).Maximum)"
             Get-Content "C:\out\$way.log" -Tail 6
             Get-ChildItem "C:\out\$way" -Recurse -Include x.tif, y.tif, z.tif | Get-FileHash | ForEach-Object { "HASH $way $(Split-Path $_.Path -Leaf) $($_.Hash)" }
             if ($code -ne 0) { exit 1 }
